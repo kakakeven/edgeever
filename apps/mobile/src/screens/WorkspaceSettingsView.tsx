@@ -150,6 +150,7 @@ export const SettingsView = ({
   const [cloudAccountEmail, setCloudAccountEmail] = useState<string | null>(null);
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const appStateRef = useRef(AppState.currentState);
   const isCloudSession = isCloudMobileSession(session);
   const cloudStatusQuery = useQuery({
     queryKey: mobileCloudAccountStatusQueryKey(session?.baseUrl),
@@ -159,8 +160,11 @@ export const SettingsView = ({
         token: session!.token,
         fetchImpl: expoFetch as typeof fetch,
       }),
-    enabled: isCloudSession && Boolean(session?.baseUrl && session?.token),
-    staleTime: 10 * 1000,
+    // Never auto-fetch `/_cloud/billing/status` on the root Me screen; rely on
+    // `session.cloud` + `X-EdgeEver-Cloud-Entitlement` sync, and fetch on pull-to-refresh
+    // or reuse cache populated by the Account & plan subpage.
+    enabled: false,
+    staleTime: 5 * 60 * 1000,
     retry: 1,
   });
   const effectiveCloudEmail = cloudAccountEmail || cloudStatusQuery.data?.account.email || null;
@@ -188,12 +192,14 @@ export const SettingsView = ({
   useEffect(() => {
     if (!isCloudSession) return;
     const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        void cloudStatusQuery.refetch();
+      const previousState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (previousState !== "active" && nextState === "active") {
+        void Promise.all([refreshSession(), cloudStatusQuery.refetch()]);
       }
     });
     return () => subscription.remove();
-  }, [cloudStatusQuery.refetch, isCloudSession]);
+  }, [cloudStatusQuery.refetch, isCloudSession, refreshSession]);
 
   const canPullToRefresh =
     activeTab === "system"

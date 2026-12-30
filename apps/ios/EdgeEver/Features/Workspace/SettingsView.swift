@@ -95,18 +95,15 @@ struct SettingsView: View {
         .simultaneousGesture(leftEdgeBackGesture)
         .preferredColorScheme(env.preferences.colorScheme)
         .task(id: tab) {
-            if tab == .system {
-                await loadInstanceDiagnostics()
-            } else if tab == nil && isCloudSession {
-                await loadCloudAccountStatusIfNeeded()
-            }
+            guard tab == .system else { return }
+            await loadInstanceDiagnostics()
         }
-        .task(id: env.session.session?.entitlementFingerprint) {
-            await loadCloudAccountStatusIfNeeded()
+        .onChange(of: env.session.session?.entitlementFingerprint) { _, _ in
+            cloudAccountStatus = nil
         }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, isCloudSession else { return }
-            Task { await loadCloudAccountStatusIfNeeded() }
+        .onChange(of: scenePhase) { previousPhase, nextPhase in
+            guard previousPhase != .active, nextPhase == .active, isCloudSession else { return }
+            Task { await refreshCurrentSettingsView() }
         }
         .onChange(of: env.session.session?.token) { _, _ in
             cloudAccountEmail = nil
